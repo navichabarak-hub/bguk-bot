@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-# Бот-перекладач Болгарська <-> Українська для Render.com (безкоштовний хостинг)
-# Токен береться з змінної оточення TOKEN (задається в налаштуваннях Render)
+# Бот-перекладач Болгарська <-> Українська (Render, безкоштовний)
+# Токен задається змінною оточення TOKEN
 
 import logging
 import os
@@ -17,7 +17,7 @@ from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 
 TOKEN = os.environ["TOKEN"]
-BASE_URL = os.environ.get("RENDER_EXTERNAL_URL", "")  # Render дає це сам
+BASE_URL = os.environ.get("RENDER_EXTERNAL_URL", "")
 WEBHOOK_PATH = "/webhook"
 
 logging.basicConfig(level=logging.INFO)
@@ -27,6 +27,14 @@ dp = Dispatcher()
 
 user_dir = {}
 
+# Запасні безкоштовні сервіси перекладу (якщо один не відповідає — беремо наступний)
+LINGVA_HOSTS = [
+    "https://lingva.lunar.icu",
+    "https://translate.tiekoetter.com",
+    "https://lingva.garudalinux.org",
+    "https://lingva.pussthecat.org",
+]
+
 
 def keyboard():
     return ReplyKeyboardMarkup(resize_keyboard=True, keyboard=[
@@ -35,13 +43,49 @@ def keyboard():
 
 
 async def translate_text(text: str, from_lang: str, to_lang: str) -> str:
-    url = f"https://api.mymemory.translated.net/get?q={quote(text)}&langpair={from_lang}|{to_lang}"
+    # 1) Google (неофіційна безкоштовна точка)
+    try:
+        url = (f"https://translate.googleapis.com/translate_a/single?client=gtx"
+               f"&sl={from_lang}&tl={to_lang}&dt=t&q={quote(text)}")
+        async with aiohttp.ClientSession() as s:
+            async with s.get(url, timeout=20) as r:
+                if r.status == 200:
+                    data = await r.json()
+                    out = "".join(p[0] for p in data[0] if p and p[0]).strip()
+                    if out:
+                        return out
+    except Exception:
+        pass
+
+    # 2) Lingva (дзеркала Google Перекладача)
     async with aiohttp.ClientSession() as s:
-        async with s.get(url, timeout=30) as r:
-            data = await r.json()
-    if data.get("responseStatus") != 200:
-        return "❌ Сервіс перекладу не відповів. Спробуй ще раз."
-    return data["responseData"]["translatedText"]
+        for host in LINGVA_HOSTS:
+            try:
+                url = f"{host}/api/v1/{from_lang}/{to_lang}/{quote(text)}"
+                async with s.get(url, timeout=15, ssl=False) as r:
+                    if r.status == 200:
+                        d = await r.json()
+                        out = (d.get("translation") or "").strip()
+                        if out:
+                            return out
+            except Exception:
+                continue
+
+    # 3) MyMemory (останній шанс)
+    try:
+        url = (f"https://api.mymemory.translated.net/get?q={quote(text)}"
+               f"&langpair={from_lang}|{to_lang}")
+        async with aiohttp.ClientSession() as s:
+            async with s.get(url, timeout=20) as r:
+                data = await r.json()
+        if data.get("responseStatus") == 200:
+            out = (data["responseData"].get("translatedText") or "").strip()
+            if out:
+                return out
+    except Exception:
+        pass
+
+    return "❌ Сервіси перекладу тимчасово недоступні. Спробуй за хвилину."
 
 
 @dp.message(Command("start"))
@@ -117,4 +161,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
