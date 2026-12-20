@@ -25,7 +25,6 @@ logging.basicConfig(level=logging.INFO)
 bot = Bot(token=TOKEN)
 dp = Dispatcher()
 
-# Напрямок перекладу для кожного користувача: 'bg' = болг->укр, 'uk' = укр->болг
 user_dir = {}
 
 
@@ -96,9 +95,9 @@ async def handle_text(m: Message):
     await m.answer(res)
 
 
-async def on_startup(bot_instance):
+async def on_startup():
     if BASE_URL:
-        await bot_instance.set_webhook(f"{BASE_URL}{WEBHOOK_PATH}")
+        await bot.set_webhook(f"{BASE_URL}{WEBHOOK_PATH}")
         logging.info("Webhook встановлено: %s%s", BASE_URL, WEBHOOK_PATH)
 
 
@@ -118,3 +117,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
